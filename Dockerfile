@@ -5,7 +5,7 @@
 # Pinned by digest. Renovate proposes digest updates weekly: the shared preset
 # (JasonSooter/renovate-config) pins and groups them, and renovate.json holds
 # this image on Python 3.14.
-FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 # No Node. Optional Quartz publishing assumes the site builds on its host
 # (Vercel, Netlify, GitHub Pages...) when pushed, so building it here would only
@@ -18,7 +18,7 @@ FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6
 # push rather than before it, and reports it on the deployment.
 
 # Pinned by digest: a moving tag would silently change the builder.
-COPY --from=ghcr.io/astral-sh/uv:0.9.5@sha256:f459f6f73a8c4ef5d69f4e6fbbdb8af751d6fa40ec34b39a1ab469acd6e289b7 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /bin/uv
 
 # ripgrep backs search. git and openssh-client back Quartz publishing
 # (staging content, committing, and pushing to the site repo).
