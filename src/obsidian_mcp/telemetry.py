@@ -49,14 +49,16 @@ def setup(*, service_name: str, environment: str, version: str) -> bool:
         return False
 
     try:
-        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        from opentelemetry.instrumentation.logging.handler import LoggingHandler
+        from opentelemetry.sdk.logs import LoggerProvider
+        from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
         from opentelemetry.sdk.resources import Resource
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+        from opentelemetry.exporter.otlp.proto.http.log_exporter import (
             OTLPLogExporter,
         )
-    except ImportError:
-        log.warning("opentelemetry packages missing; telemetry disabled")
+    except ImportError as error:
+        # Say which import failed: an installed package can also drop a name.
+        log.warning("cannot import opentelemetry; telemetry disabled: %s", error)
         return False
 
     try:
@@ -74,7 +76,11 @@ def setup(*, service_name: str, environment: str, version: str) -> bool:
         # Attaching to the root logger means every existing log.info/exception in
         # this codebase ships too, without threading a telemetry object through
         # modules that have no other reason to know about it.
-        handler = LoggingHandler(level=logging.INFO, logger_provider=_provider)
+        handler = LoggingHandler(
+            level=logging.INFO,
+            logger_provider=_provider,
+            log_code_attributes=True,  # source file, function and line
+        )
         logging.getLogger().addHandler(handler)
         _enabled = True
         log.info("telemetry enabled: service=%s env=%s", service_name, environment)
