@@ -191,8 +191,9 @@ def main():
             },
             token,
         )
-        result = reply.get("result", {})
-        check(result.get("isError") is False, f"{name} succeeds (got {status})")
+        result = reply.get("result")
+        # isError is optional in MCP; leaving it out means success.
+        check(result is not None and not result.get("isError"), f"{name} succeeds (got {status})")
         return json.dumps(result)
 
     word = "smoke" + secrets.token_hex(4)
