@@ -14,8 +14,10 @@ dependencies = [
     # Telemetry ships logs over OTLP (e.g. to Grafana Cloud).
     # Optional at runtime: with no OTEL_EXPORTER_OTLP_ENDPOINT the server logs
     # to stdout and serves normally.
-    "opentelemetry-sdk>=1.30",
-    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-sdk>=1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.46",
+    # The stdlib logging handler, which opentelemetry-sdk 1.46 removed.
+    "opentelemetry-instrumentation-logging>=0.67b2",
     # publish_site renders SVG page images to PNG for link previews. A Rust
     # wheel (abi3, linux amd64/arm64): no system libraries, no Node, no browser.
     "resvg-py>=0.5.0",
