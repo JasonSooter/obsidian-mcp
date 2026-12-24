@@ -84,8 +84,6 @@ None set. Pick from the register.
 
 ## 🗓️ Time-bound checks
 
-- **brew-maintain first run (Mac, not this repo)** — after 2026-11-09 04:00 local, read `~/Library/Logs/brew-maintain.log`; failures also raise a notification.
-
 - ✅ **T-006: home-media-server PR #181 deployed** — done 2026-11-08 08:13 CET, all checks passed (see the T-006 row).
 - **T-006: close home-media-server T-124** — not before 2026-11-15 (a week after pinning). Count non-ok watchdog runs per MCP since 2026-11-08 05:24Z; expect near zero, with `pin` never `failed`.
 - **T-006 episode 2026-11-10 02:24–02:43Z (paged):** all three MCPs, all ingresses, no TLS handshake (curl exit 35); `pin=ok relay=fra` throughout, and the obsidian incident snapshot shows `derp_home_change 0`, `self_online=false`, `magicsock_send_derp_dropped 42`. Box internet stayed up (other services shipped logs, no warnings). So **not** a home-DERP flip: likely a Tailscale-side fra DERP / Funnel outage. Restarts again did not help. Count it separately in the week-long check; if such episodes recur, pinning cannot fix them.
