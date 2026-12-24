@@ -75,3 +75,5 @@ def test_setup_exports_events_over_otlp(monkeypatch) -> None:
     assert attributes["tool"].string_value == "example"
     assert attributes["mutation"].string_value == "true"
     assert attributes["code.file.path"].string_value.endswith("telemetry.py")
+    assert attributes["code.function.name"].string_value == "emit"
+    assert attributes["code.line.number"].int_value > 0
