@@ -5,7 +5,16 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Weekly build without the cache. Cached layers hide breakage from outside
+  # the repo, such as a package that was removed from PyPI. Never publishes.
+  schedule:
+    - cron: "27 4 * * 1"
   workflow_dispatch:
+    inputs:
+      no-cache:
+        description: Build the image without the cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,13 +40,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      packages: read
+    env:
+      NO_CACHE: ${{ github.event_name == 'schedule' || inputs.no-cache == true }}
+      TEST_IMAGE: obsidian-mcp:ci
+    outputs:
+      tags: ${{ steps.meta.outputs.tags }}
+      labels: ${{ steps.meta.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: github.event_name != 'pull_request'
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      # Nothing here needs the login. It is here so that an update to this action
+      # is tested on its pull request, before the publish job depends on it.
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -50,15 +66,76 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
-      # Pull requests build both platforms too, so a change that breaks arm64
-      # fails here instead of after merge -- they just don't push.
+      # Build and test amd64 first; the publish job needs all of this to pass.
+      - name: Build the test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.TEST_IMAGE }}
+          build-args: GIT_REVISION=${{ github.sha }}
+          no-cache: ${{ env.NO_CACHE == 'true' }}
+          cache-from: type=gha
+      # The credentials are throwaway values for this container only.
+      - name: Smoke-test the running server
+        run: |
+          docker run -d --name smoke \
+            -e OBSIDIAN_VAULTS=Smoke --tmpfs /vaults/Smoke:uid=1000,gid=1000 \
+            -e OBSIDIAN_MCP_LOGIN_PASSWORD=ci-smoke-test-only \
+            -e OBSIDIAN_MCP_TOTP_SECRET=JBSWY3DPEHPK3PXP \
+            "$TEST_IMAGE"
+          docker exec -i smoke python - < scripts/smoke_image.py
+      - name: Server logs
+        if: failure()
+        run: docker logs smoke
+      # The test job uses the runner's Python; this uses the image's Python and
+      # its installed packages, ripgrep and git.
+      - name: Run the tests inside the image
+        run: |
+          docker run --rm --user root -v "$PWD:/src:ro" --entrypoint sh "$TEST_IMAGE" -euc '
+            cp -r /src /tmp/work && cd /tmp/work
+            uv export -q --frozen --only-dev --no-emit-project -o /tmp/dev.txt
+            uv pip install -q --system --no-cache -r /tmp/dev.txt
+            pytest -rs -p no:cacheprovider'
+      # Prove that arm64 still builds, and save the layers for the publish job.
+      # The amd64 layers come from the test build above. After a no-cache test
+      # build the shared cache is not read here either, so arm64 is rebuilt too.
+      - name: Build both platforms
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: GIT_REVISION=${{ github.sha }}
+          cache-from: ${{ env.NO_CACHE != 'true' && 'type=gha' || '' }}
+          cache-to: type=gha,mode=max
+
+  # The only job that can write to the registry. Pull requests never reach it,
+  # so a bad dependency or action update cannot use its token before merging.
+  publish:
+    needs: image
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Reuses the layers the image job just built and tested. That job rewrote
+      # the cache, so this holds after a no-cache build too.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+          tags: ${{ needs.image.outputs.tags }}
+          labels: ${{ needs.image.outputs.labels }}
           build-args: GIT_REVISION=${{ github.sha }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
