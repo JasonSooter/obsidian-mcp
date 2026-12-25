@@ -20,7 +20,9 @@ dependencies = [
     "opentelemetry-instrumentation-logging>=0.67b2",
     # publish_site renders SVG page images to PNG for link previews. A Rust
     # wheel (abi3, linux amd64/arm64): no system libraries, no Node, no browser.
-    "resvg-py>=0.5.0",
+    # Exact pin: a new version changes the bytes of every PNG, so the next publish
+    # re-renders and recommits them all (~3,000 images, ~500 MB). Upgrade on purpose.
+    "resvg-py==0.5.0",
     # Lossless PNG shrinking for the rendered link previews (render.py):
     # opaque RGBA -> RGB at maximum zlib compression, ~19% smaller.
     "pillow>=13.0.0",

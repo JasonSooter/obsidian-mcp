@@ -12,6 +12,11 @@
       "description": "Hold Python on 3.14: patch releases and digest updates only, for both the Docker base image and .python-version. Moving to a new Python is a deliberate change, not a weekly update.",
       "matchPackageNames": ["python"],
       "allowedVersions": "/^3\\.14(\\.\\d+)?(-slim)?$/"
+    },
+    {
+      "description": "Hold resvg-py: any new version changes the bytes of every link-preview PNG, so the next publish re-renders and recommits all of them. Upgrade deliberately.",
+      "matchPackageNames": ["resvg-py"],
+      "enabled": false
     }
   ]
 }

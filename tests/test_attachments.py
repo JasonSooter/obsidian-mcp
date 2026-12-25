@@ -707,3 +707,67 @@ def test_svg_styled_with_css_variables_does_not_render_black(tmp_path: Path) -> 
     im = Image.open(out).convert("RGB")
     assert im.getpixel((WIDTH // 2, HEIGHT // 2)) == (0xB4, 0x8E, 0xAD)   # .ac
     assert im.getpixel((10, 10)) == (0x2E, 0x34, 0x40)                     # .pb
+
+
+def test_a_timed_out_batch_keeps_what_it_finished(tmp_path: Path, monkeypatch) -> None:
+    """A slow run must make progress, or every later run starts from zero.
+
+    2026-12-25: ~3,100 previews in 4 fixed batches hit the worker timeout, all
+    were reported failed, prune() deleted them, and the next publish began again.
+    """
+    import subprocess
+
+    from obsidian_mcp import render
+
+    def finishes_two_then_times_out(cmd, *, input, timeout, **_kwargs):
+        for job in json.loads(input)["jobs"][:2]:
+            Path(job["out"]).write_bytes(PNG)
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(render.subprocess, "run", finishes_two_then_times_out)
+    renderer = PngRenderer(tmp_path / "cache")
+    count = render.BATCH_SIZE * 2  # exactly two batches
+    svgs = {f"img{i}.png": SVG + f"<!--{i}-->".encode() for i in range(count)}
+
+    first = renderer.render_all(svgs)
+    assert first.rendered == 4 and len(first.failed) == count - 4
+    renderer.prune(set(first.keys.values()))
+
+    second = renderer.render_all(svgs)
+    assert second.cached == 4 and second.rendered == 4
+
+
+def test_large_batches_are_split_so_none_nears_the_timeout(tmp_path: Path, monkeypatch) -> None:
+    from obsidian_mcp import render
+
+    sizes: list[int] = []
+
+    def record(self, batch):
+        sizes.append(len(batch))
+        return [(name, key, None) for name, (key, _svg) in batch]
+
+    monkeypatch.setattr(PngRenderer, "_run_batch", record)
+    svgs = {f"img{i}.png": SVG + f"<!--{i}-->".encode() for i in range(1000)}
+    result = PngRenderer(tmp_path / "cache").render_all(svgs)
+    assert result.rendered == sum(sizes) == 1000
+    assert max(sizes) <= render.BATCH_SIZE
+
+
+def test_a_failed_render_does_not_remove_the_published_png(vault, publisher, monkeypatch) -> None:
+    (vault.root / "Attachments" / "Places" / "Vauban.svg").write_bytes(SVG)
+    published = {"Places/Vauban.md": _note(
+        vault, "Places/Vauban.md", "---\nimage: Attachments/Places/Vauban.svg\n---\n# Vauban\n")}
+    publisher.stage_attachments(vault, published)
+    png = publisher.content_dir / "Attachments/Places/Vauban.png"
+    before = png.read_bytes()
+
+    from obsidian_mcp.render import RenderResult
+
+    monkeypatch.setattr(
+        publisher._renderer, "render_all",
+        lambda svgs: RenderResult(failed={name: "timed out" for name in svgs}),
+    )
+    plan = publisher.stage_attachments(vault, published)
+    assert [f["path"] for f in plan.png_failed] == ["Attachments/Places/Vauban.png"]
+    assert plan.removed == []
+    assert png.read_bytes() == before
