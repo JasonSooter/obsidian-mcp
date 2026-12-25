@@ -587,6 +587,8 @@ class Publisher:
         plan.png_rendered, plan.png_cached = result.rendered, result.cached
         for png_rel, reason in sorted(result.failed.items()):
             plan.png_failed.append({"path": png_rel, "reason": reason})
+            # Still wanted: a failed render must not take the published one down.
+            expected.add(png_rel)
         for png_rel, key in result.keys.items():
             expected.add(png_rel)
             self._write_if_changed(png_rel, self._renderer.read(key), plan)

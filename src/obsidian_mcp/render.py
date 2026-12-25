@@ -42,8 +42,12 @@ RENDER_VERSION = "2"
 # Below this many misses, worker start-up costs more than it saves.
 POOL_THRESHOLD = 8
 MAX_WORKERS = 4
-# Per worker batch; ~0.3 s an image, so this is generous for ~75 images.
-WORKER_TIMEOUT_SECONDS = 600
+# Images per worker process. Small and fixed, so the time a batch needs does not
+# grow with the site: one batch per worker meant ~790 images each by 2026-12, and
+# every batch hit the timeout.
+BATCH_SIZE = 25
+# Per batch; ~0.3-1 s an image, so only a stuck render gets near this.
+WORKER_TIMEOUT_SECONDS = 300
 
 BUNDLED_FONTS = Path(__file__).parent / "fonts"
 
@@ -204,9 +208,9 @@ class PngRenderer:
 
         workers = max(1, min(MAX_WORKERS, os.cpu_count() or 1))
         items = list(todo.items())
-        batches = [items[i::workers] for i in range(workers)]
+        batches = [items[i : i + BATCH_SIZE] for i in range(0, len(items), BATCH_SIZE)]
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            outcomes = pool.map(self._run_batch, [b for b in batches if b])
+            outcomes = pool.map(self._run_batch, batches)
             for batch_result in outcomes:
                 for name, key, error in batch_result:
                     if error is None:
@@ -237,7 +241,12 @@ class PngRenderer:
                 raise RuntimeError("worker returned a malformed result")
         except (subprocess.TimeoutExpired, OSError, ValueError, RuntimeError) as exc:
             failure = _describe(exc)
-            return [(name, key, failure) for name, (key, _svg) in batch]
+            # Each PNG is written atomically, so one that exists is complete.
+            # Keep it: the next run then continues instead of starting over.
+            return [
+                (name, key, None if self.path_for(key).is_file() else failure)
+                for name, (key, _svg) in batch
+            ]
         return [
             (name, key, errors[i]) for i, (name, (key, _svg)) in enumerate(batch)
         ]
